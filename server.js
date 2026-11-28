@@ -4,6 +4,13 @@ const {Server}=require("socket.io");
 const fs=require("fs"),path=require("path"),crypto=require("crypto");
 const app=express(),server=http.createServer(app),io=new Server(server,{cors:{origin:true,methods:["GET","POST"]}});
 const PORT=process.env.PORT||3000,FILE=path.join(__dirname,"users.json");
+app.use((req,res,next)=>{
+res.setHeader("Access-Control-Allow-Origin","*");
+res.setHeader("Access-Control-Allow-Methods","GET,POST,OPTIONS");
+res.setHeader("Access-Control-Allow-Headers","Content-Type");
+if(req.method==="OPTIONS")return res.sendStatus(204);
+next();
+});
 app.use(express.json());
 function users(){try{return JSON.parse(fs.readFileSync(FILE,"utf8"))}catch{return {}}}
 function hash(p,s){return crypto.scryptSync(p,s,64).toString("hex")}
