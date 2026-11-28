@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Düz Dünya</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#10202d;color:#fff;overflow:hidden}
+#scene{position:fixed;inset:0;display:none}canvas{display:block}
+.panel{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(#142638,#263c4d);padding:16px}
+.card{width:min(94vw,400px);background:#17232f;padding:22px;border-radius:18px;box-shadow:0 12px 40px #0008}
+h1{margin:0 0 8px;font-size:28px}p{color:#b9c8d5;font-size:14px;line-height:1.4}
+input,button{width:100%;padding:13px;margin-top:9px;border:0;border-radius:9px;font-size:16px}
+input{background:#263746;color:white;outline:1px solid #40596d}button{background:#35a66b;color:white;font-weight:bold}
+button.alt{background:#34495a}#msg{min-height:20px;color:#ffb5a8;font-size:13px;margin-top:8px}
+#top{position:fixed;top:10px;left:10px;right:10px;display:none;justify-content:space-between;pointer-events:none}
+.pill{background:#17232fdd;padding:8px 12px;border-radius:9px;font-size:13px}
+#chat{position:fixed;left:10px;top:55px;width:min(290px,75vw);display:none;background:#101923c9;border-radius:10px;padding:8px}
+#messages{height:120px;overflow:auto;font-size:13px;overflow-wrap:anywhere}
+#chatform{display:flex;gap:5px}#chatform input{min-width:0;margin:4px 0;padding:9px}#chatform button{width:65px;margin:4px 0;padding:7px}
+#controls{position:fixed;bottom:18px;left:18px;right:18px;display:none;justify-content:space-between;align-items:end;pointer-events:none}
+#joy{width:118px;height:118px;border-radius:50%;background:#ffffff25;border:2px solid #ffffff55;position:relative;pointer-events:auto;touch-action:none}
+#knob{position:absolute;width:48px;height:48px;left:33px;top:33px;border-radius:50%;background:#ffffffa8}
+#jump{width:82px;height:82px;border-radius:50%;pointer-events:auto;background:#e09b36;border:3px solid #ffffff66}
+.small{font-size:12px;color:#aebdca}
+</style>
+</head>
+<body>
+<div id="auth" class="panel"><div class="card">
+<h1>DÜZ DÜNYA</h1><p>Gerçek oyuncularla buluş. Bot yok.</p>
+<input id="server" placeholder="Sunucu adresi (https://...)" autocomplete="url">
+<div class="small">Sunucu adresini yayınlama aşamasında buraya yazacağız.</div>
+<input id="username" placeholder="Kullanıcı adı" maxlength="16" autocomplete="username">
+<input id="password" placeholder="Şifre" type="password" autocomplete="current-password">
+<button id="login">Giriş yap</button><button class="alt" id="register">Hesap oluştur</button><div id="msg"></div>
+</div></div>
+<div id="lobby" class="panel" style="display:none"><div class="card">
+<h1>Oda menüsü</h1><p id="welcome"></p>
+<input id="roomname" placeholder="Yeni oda ismi" maxlength="24"><button id="create">Dünya kur</button>
+<hr style="border-color:#34495a;margin-top:18px">
+<input id="code" placeholder="6 haneli oda kodu" maxlength="6"><button class="alt" id="join">Odaya katıl</button><div id="lobbymsg" class="small"></div>
+</div></div>
+<div id="scene"></div><div id="top"><div class="pill" id="roominfo"></div><div class="pill" id="online">Oyuncu: 1</div></div>
+<div id="chat"><div id="messages"></div><form id="chatform"><input id="chatinput" placeholder="Mesaj yaz..." maxlength="180"><button>Gönder</button></form></div>
+<div id="controls"><div id="joy"><div id="knob"></div></div><button id="jump">ZIPLA</button></div>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+const $=id=>document.getElementById(id);
+let base="",token="",username="",socket=null,scene,camera,renderer,player,clock,others=new Map(),keys={},joy={x:0,y:0},vy=0,grounded=true,yaw=0,room={};
+function url(){let s=$("server").value.trim().replace(/\\/$/,"");if(!s)throw Error("Önce yayınlanmış sunucu adresini girin.");return s;}
+async function api(path,body){const r=await fetch(base+"/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||"Bağlantı hatası.");return d;}
+async function auth(mode){$("msg").textContent="";try{base=url();const d=await api(mode,{username:$("username").value,password:$("password").value});token=d.token;username=d.username;$("auth").style.display="none";$("lobby").style.display="flex";$("welcome").textContent="Hoş geldin, "+username;socket=io(base,{auth:{token},transports:["websocket","polling"]});socket.on("connect_error",e=>$("lobbymsg").textContent="Sunucu bağlantısı: "+e.message);socket.on("players",list=>{$("online").textContent="Oyuncu: "+list.length;let ids=new Set(list.map(p=>p.id));for(let [id,o] of others)if(!ids.has(id)){scene.remove(o);others.delete(id);}for(let p of list)if(p.id!==socket.id&&!others.has(p.id))addOther(p);});socket.on("playerMoved",p=>{let o=others.get(p.id);if(o){o.position.set(p.x,0,p.z);o.rotation.y=p.yaw;}});socket.on("chatMessage",d=>message(d.username+": "+d.message));socket.on("systemMessage",m=>message("• "+m));}catch(e){$("msg").textContent=e.message;}}
+$("login").onclick=()=>auth("login");$("register").onclick=()=>auth("register");
+$("create").onclick=()=>socket.emit("createRoom",{name:$("roomname").value},joined);
+$("join").onclick=()=>socket.emit("joinRoom",{code:$("code").value},joined);
+function joined(r){if(r.error){$("lobbymsg").textContent=r.error;return;}room=r;$("lobby").style.display="none";$("scene").style.display="block";$("top").style.display="flex";$("chat").style.display="block";$("controls").style.display="flex";$("roominfo").textContent=r.name+" • "+r.code;start();}
+$("chatform").onsubmit=e=>{e.preventDefault();let v=$("chatinput").value.trim();if(v){socket.emit("chat",v);$("chatinput").value="";}};
+function message(t){let d=document.createElement("div");d.textContent=t;$("messages").appendChild(d);$("messages").scrollTop=$("messages").scrollHeight;}
+function avatar(color){let g=new THREE.Group(),m=new THREE.MeshStandardMaterial({color});let b=new THREE.Mesh(new THREE.CapsuleGeometry(.35,.7,4,8),m);b.position.y=.75;g.add(b);let h=new THREE.Mesh(new THREE.SphereGeometry(.25,16,12),new THREE.MeshStandardMaterial({color:0xf0c9a4}));h.position.y=1.48;g.add(h);return g;}
+function addOther(p){let o=avatar(0xe1a13b);o.position.set(p.x,0,p.z);scene.add(o);others.set(p.id,o);}
+function start(){scene=new THREE.Scene();scene.background=new THREE.Color(0x8bc8f0);scene.fog=new THREE.Fog(0x8bc8f0,60,220);camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,500);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);$("scene").appendChild(renderer.domElement);scene.add(new THREE.HemisphereLight(0xffffff,0x66804d,2));let sun=new THREE.DirectionalLight(0xffffff,2);sun.position.set(-20,40,15);scene.add(sun);let floor=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),new THREE.MeshStandardMaterial({color:0x65a94e}));floor.rotation.x=-Math.PI/2;scene.add(floor);player=avatar(0x347bd1);scene.add(player);clock=new THREE.Clock();addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});addEventListener("keydown",e=>{keys[e.key.toLowerCase()]=true;if(e.code==="Space")jump();});addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);$("jump").onclick=jump;$("jump").ontouchstart=e=>{e.preventDefault();jump();};animate();}
+function jump(){if(grounded){vy=7;grounded=false;}}
+let j=$("joy"),knob=$("knob");j.addEventListener("pointerdown",e=>{j.setPointerCapture(e.pointerId);joyMove(e);});j.addEventListener("pointermove",e=>{if(e.buttons)joyMove(e);});function joyMove(e){let r=j.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,l=Math.hypot(x,y),max=43;if(l>max){x=x/l*max;y=y/l*max;}joy={x:x/max,y:y/max};knob.style.transform=`translate(${x}px,${y}px)`;}function reset(){joy={x:0,y:0};knob.style.transform="translate(0,0)";}j.addEventListener("pointerup",reset);j.addEventListener("pointercancel",reset);
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04),f=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joy.y,s=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,l=Math.hypot(f,s);if(l>1){f/=l;s/=l;}if(l>.05){yaw=Math.atan2(s,f);player.rotation.y=yaw;player.position.x+=Math.sin(yaw)*4.5*dt;player.position.z-=Math.cos(yaw)*4.5*dt;}vy-=18*dt;player.position.y+=vy*dt;if(player.position.y<=0){player.position.y=0;vy=0;grounded=true;}camera.position.set(player.position.x-Math.sin(yaw)*6,player.position.y+4.2,player.position.z+Math.cos(yaw)*6);camera.lookAt(player.position.x,player.position.y+1,player.position.z);if(socket?.connected)socket.emit("move",{x:player.position.x,z:player.position.z,yaw});renderer.render(scene,camera);}
+</script></body></html>
