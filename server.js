@@ -8,7 +8,7 @@ app.use(express.json());
 function users(){try{return JSON.parse(fs.readFileSync(FILE,"utf8"))}catch{return {}}}
 function hash(p,s){return crypto.scryptSync(p,s,64).toString("hex")}
 const sessions=new Map();
-app.get("/",(req,res)=>res.send("Düz Dünya multiplayer sunucusu çalışıyor."));
+app.get("/",(req,res)=>res.send("app.get("/",(req,res)=>res.sendFile(path.join(__dirname,"index.html")));."));
 app.post("/api/register",(req,res)=>{let username=String(req.body.username||"").trim(),password=String(req.body.password||"");if(!/^[a-zA-Z0-9_]{3,16}$/.test(username))return res.status(400).json({error:"Kullanıcı adı 3-16 karakter olmalı."});if(password.length<6)return res.status(400).json({error:"Şifre en az 6 karakter olmalı."});let db=users(),k=username.toLowerCase();if(db[k])return res.status(409).json({error:"Bu kullanıcı adı alınmış."});let salt=crypto.randomBytes(16).toString("hex");db[k]={username,salt,passwordHash:hash(password,salt)};fs.writeFileSync(FILE,JSON.stringify(db));let token=crypto.randomBytes(32).toString("hex");sessions.set(token,username);res.json({token,username});});
 app.post("/api/login",(req,res)=>{let username=String(req.body.username||"").trim(),password=String(req.body.password||""),u=users()[username.toLowerCase()];if(!u||hash(password,u.salt)!==u.passwordHash)return res.status(401).json({error:"Kullanıcı adı veya şifre yanlış."});let token=crypto.randomBytes(32).toString("hex");sessions.set(token,u.username);res.json({token,username:u.username});});
 const rooms=new Map();function code(){let s="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",c;do{c=Array.from({length:6},()=>s[Math.random()*s.length|0]).join("")}while(rooms.has(c));return c;}
